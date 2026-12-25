@@ -3,7 +3,7 @@ dist/
 .next/
 .next-e2e/
 coverage/
-uploads/
+/backend/uploads/
 playwright-report/
 test-results/
 *.log
