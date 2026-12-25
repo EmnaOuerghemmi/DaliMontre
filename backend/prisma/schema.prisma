@@ -1,0 +1,529 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleName {
+  CUSTOMER
+  ADMIN
+}
+
+enum Gender {
+  WOMEN
+  MEN
+  UNISEX
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+}
+
+enum ReportReason {
+  SPAM
+  OFFENSIVE
+  OFF_TOPIC
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum NotificationType {
+  ORDER_STATUS
+  NEW_ORDER
+  COMMUNITY_REPORT
+}
+
+// ───────────── Comptes ─────────────
+
+model Role {
+  id    String   @id @default(uuid()) @db.Uuid
+  name  RoleName @unique
+  users User[]
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  isActive     Boolean   @default(true)
+  roleId       String    @db.Uuid
+  role         Role      @relation(fields: [roleId], references: [id])
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  refreshTokens  RefreshToken[]
+  passwordResets PasswordResetToken[]
+  addresses      Address[]
+  cart           Cart?
+  wishlist       Wishlist?
+  orders         Order[]
+  statusChanges  OrderStatusHistory[]
+  reviews        Review[]
+  notifications  Notification[]
+  posts          CommunityPost[]
+  comments       CommunityComment[]
+  likes          CommunityLike[]
+  reports        CommunityReport[]     @relation("Reporter")
+  handledReports CommunityReport[]     @relation("ReportHandler")
+  uploads        Upload[]
+
+  @@index([roleId, createdAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  familyId  String    @db.Uuid
+  expiresAt DateTime
+  rotatedAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Address {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName   String
+  lastName    String
+  phone       String
+  line        String
+  governorate String
+  city        String
+  postalCode  String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// ───────────── Catalogue ─────────────
+
+/// Fichier envoyé par un utilisateur. Les autres tables ne peuvent référencer qu'un fichier enregistré ici.
+model Upload {
+  id        String   @id @default(uuid()) @db.Uuid
+  url       String
+  publicId  String   @unique
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+}
+
+model Category {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @unique
+  slug          String    @unique
+  description   String?
+  imageUrl      String?
+  imagePublicId String?
+  position      Int       @default(0)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  products      Product[]
+}
+
+model Brand {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @unique
+  slug          String    @unique
+  description   String?
+  imageUrl      String?
+  imagePublicId String?
+  position      Int       @default(0)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  products      Product[]
+}
+
+model Product {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  slug           String   @unique
+  description    String
+  sku            String   @unique
+  gender         Gender   @default(UNISEX)
+  price          Decimal  @db.Decimal(10, 3)
+  salePrice      Decimal? @db.Decimal(10, 3)
+  /// salePrice ?? price, tenu à jour par le service pour le tri et le filtre.
+  effectivePrice Decimal  @db.Decimal(10, 3)
+  /// Avec des variantes : somme des stocks des variantes actives, tenue à jour dans la même transaction.
+  stock          Int      @default(0)
+  specs          Json     @default("[]")
+  isPublished    Boolean  @default(false)
+  soldCount      Int      @default(0)
+  ratingAverage  Decimal  @default(0) @db.Decimal(3, 2)
+  ratingCount    Int      @default(0)
+  categoryId     String   @db.Uuid
+  category       Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brandId        String   @db.Uuid
+  brand          Brand    @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  images        ProductImage[]
+  variants      ProductVariant[]
+  cartItems     CartItem[]
+  wishlistItems WishlistItem[]
+  orderItems    OrderItem[]
+  reviews       Review[]
+
+  @@index([isPublished, createdAt])
+  @@index([isPublished, effectivePrice])
+  @@index([isPublished, soldCount])
+  @@index([categoryId])
+  @@index([brandId])
+}
+
+model ProductImage {
+  id        String  @id @default(uuid()) @db.Uuid
+  productId String  @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  publicId  String?
+  alt       String?
+  position  Int     @default(0)
+
+  @@index([productId, position])
+}
+
+model ProductVariant {
+  id         String      @id @default(uuid()) @db.Uuid
+  productId  String      @db.Uuid
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name       String
+  colorHex   String?
+  sku        String      @unique
+  /// Ajouté au prix effectif du produit : une promotion s'applique ainsi à toutes les variantes.
+  priceDelta Decimal     @default(0) @db.Decimal(10, 3)
+  stock      Int         @default(0)
+  isActive   Boolean     @default(true)
+  position   Int         @default(0)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId, position])
+}
+
+// ───────────── Panier et favoris ─────────────
+
+/// Panier d'un client (userId) ou d'un visiteur (tokenHash, jeton conservé dans un cookie HttpOnly).
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String?    @unique @db.Uuid
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String?    @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+
+  @@index([updatedAt])
+}
+
+model CartItem {
+  id        String          @id @default(uuid()) @db.Uuid
+  cartId    String          @db.Uuid
+  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String          @db.Uuid
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?         @db.Uuid
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  /// "produit:variante". Une contrainte unique sur variantId laisserait passer les NULL.
+  lineKey   String
+  quantity  Int
+  createdAt DateTime        @default(now())
+
+  @@unique([cartId, lineKey])
+}
+
+model Wishlist {
+  id     String         @id @default(uuid()) @db.Uuid
+  userId String         @unique @db.Uuid
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items  WishlistItem[]
+}
+
+model WishlistItem {
+  wishlistId String   @db.Uuid
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  productId  String   @db.Uuid
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([wishlistId, productId])
+}
+
+// ───────────── Commandes ─────────────
+
+model Order {
+  id              String        @id @default(uuid()) @db.Uuid
+  number          String        @unique
+  userId          String?       @db.Uuid
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status          OrderStatus   @default(PENDING)
+  paymentMethod   PaymentMethod @default(CASH_ON_DELIVERY)
+  email           String
+  firstName       String
+  lastName        String
+  phone           String
+  addressLine     String
+  governorate     String
+  city            String
+  postalCode      String?
+  note            String?
+  subtotal        Decimal       @db.Decimal(10, 3)
+  shippingFee     Decimal       @db.Decimal(10, 3)
+  total           Decimal       @db.Decimal(10, 3)
+  idempotencyKey  String        @unique
+  /// Preuve de l'acceptation des CGV (loi 2000-83, art. 36).
+  termsAcceptedAt DateTime
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items   OrderItem[]
+  history OrderStatusHistory[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  orderId     String          @db.Uuid
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?         @db.Uuid
+  product     Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId   String?         @db.Uuid
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  name        String
+  variantName String?
+  sku         String
+  imageUrl    String?
+  unitPrice   Decimal         @db.Decimal(10, 3)
+  quantity    Int
+  lineTotal   Decimal         @db.Decimal(10, 3)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id           String       @id @default(uuid()) @db.Uuid
+  orderId      String       @db.Uuid
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus   OrderStatus?
+  toStatus     OrderStatus
+  note         String?
+  changedById  String?      @db.Uuid
+  changedBy    User?        @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  /// Rempli quand notifications et emails ont été générés. Une tâche reprend les lignes restées vides.
+  dispatchedAt DateTime?
+  createdAt    DateTime     @default(now())
+
+  // Le graphe des statuts est sans cycle : un statut n'est atteint qu'une fois.
+  @@unique([orderId, toStatus])
+  @@index([dispatchedAt])
+}
+
+// ───────────── Avis et communauté ─────────────
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String   @db.Uuid
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String
+  isHidden  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
+  @@index([productId, isHidden, createdAt])
+}
+
+model CommunityPost {
+  id        String   @id @default(uuid()) @db.Uuid
+  authorId  String   @db.Uuid
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  title     String
+  content   String
+  /// [{ url, publicId }], toujours issus de la table Upload.
+  images    Json     @default("[]")
+  isHidden  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  comments CommunityComment[]
+  likes    CommunityLike[]
+  reports  CommunityReport[]
+
+  @@index([isHidden, createdAt])
+  @@index([authorId])
+}
+
+model CommunityComment {
+  id        String        @id @default(uuid()) @db.Uuid
+  postId    String        @db.Uuid
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String        @db.Uuid
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content   String
+  isHidden  Boolean       @default(false)
+  createdAt DateTime      @default(now())
+
+  @@index([postId, createdAt])
+}
+
+model CommunityLike {
+  postId    String        @db.Uuid
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+
+  @@id([postId, userId])
+}
+
+model CommunityReport {
+  id          String        @id @default(uuid()) @db.Uuid
+  postId      String        @db.Uuid
+  post        CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reporterId  String        @db.Uuid
+  reporter    User          @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reason      ReportReason
+  details     String?
+  status      ReportStatus  @default(PENDING)
+  handledById String?       @db.Uuid
+  handledBy   User?         @relation("ReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+  handledAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@unique([postId, reporterId])
+  @@index([status, createdAt])
+}
+
+// ───────────── Notifications, emails, boutique ─────────────
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  dedupeKey String           @unique
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+model EmailLog {
+  id            String      @id @default(uuid()) @db.Uuid
+  /// Garantit un seul email par évènement métier.
+  dedupeKey     String      @unique
+  type          String
+  recipient     String
+  subject       String
+  /// Effacé après l'envoi : il peut contenir un lien de réinitialisation.
+  html          String?
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  lastError     String?
+  providerId    String?
+  nextAttemptAt DateTime    @default(now())
+  sentAt        DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+}
+
+model NewsletterSubscriber {
+  id               String   @id @default(uuid()) @db.Uuid
+  email            String   @unique
+  createdAt        DateTime @default(now())
+}
+
+/// Ligne unique (id = 1).
+model StoreSettings {
+  id                    Int      @id @default(1)
+  storeName             String   @default("DaliStore")
+  logoUrl               String?
+  logoPublicId          String?
+  email                 String?
+  phone                 String?
+  address               String?
+  legalName             String?
+  taxId                 String?
+  tradeRegister         String?
+  facebookUrl           String?
+  instagramUrl          String?
+  tiktokUrl             String?
+  heroTitle             String   @default("Le temps se porte au poignet")
+  heroText              String   @default("Montres et accessoires pour femme et homme, livrés partout en Tunisie. Vous payez à la réception.")
+  heroImageUrl          String?
+  heroImagePublicId     String?
+  shippingFee           Decimal  @default(8) @db.Decimal(10, 3)
+  freeShippingThreshold Decimal? @db.Decimal(10, 3)
+  deliveryInfo          String   @default("Livraison dans les 24 gouvernorats, sous 2 à 4 jours ouvrables après confirmation.")
+  newsletterEnabled     Boolean  @default(true)
+  newsletterText        String   @default("Recevez les nouveautés et les offres de la boutique.")
+  emailsEnabled         Boolean  @default(true)
+  emailFromName         String   @default("DaliStore")
+  emailReplyTo          String?
+  adminAlertEmail       String?
+  updatedAt             DateTime @updatedAt
+}
